@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SakaLuX Faction PANIC
 // @namespace    https://sakalux.ro/
-// @version      0.2.3
+// @version      0.2.4
 // @description  Faction vault emergency deposit helper. Manual initiation on the faction armory page; no API key.
 // @author       SakaLuX
 // @match        https://www.torn.com/*
@@ -82,6 +82,43 @@
     if(named&&depositButton(named))return named;
     return candidates.find(x=>visible(x)&&depositButton(x))||null;
   }
+  const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  function depositConfirmation(doc,amount){
+    const currency=Number(amount);
+    const question=/are you sure you want to deposit\s*\$\s*([\d,]+)/i;
+    const elements=[...doc.querySelectorAll('div,p,span,section,article')];
+    for(const node of elements){
+      const txt=String(node.textContent||'').trim();
+      if(txt.length<20||txt.length>330)continue;
+      const match=txt.match(question);
+      if(!match||Number(match[1].replace(/,/g,''))!==currency)continue;
+      const yes=[...node.querySelectorAll('a,button,[role="button"],input[type="button"],input[type="submit"]')]
+        .find(el=>/^yes$/i.test(String(el.textContent||el.value||'').trim())&&el.getClientRects().length);
+      const no=[...node.querySelectorAll('a,button,[role="button"],input[type="button"],input[type="submit"]')]
+        .find(el=>/^no$/i.test(String(el.textContent||el.value||'').trim()));
+      if(yes&&no)return yes;
+    }
+    return null;
+  }
+  function depositSucceeded(doc,amount){
+    const body=doc.body?.textContent||'';
+    const match=body.match(/you deposited\s*\$\s*([\d,]+)\s*into your faction(?:'|’|&#39;)s vault/i);
+    return Boolean(match&&Number(match[1].replace(/,/g,''))===Number(amount));
+  }
+  async function confirmAndVerify(doc,amount){
+    for(let i=0;i<60;i++){
+      if(depositSucceeded(doc,amount))return true;
+      const yes=depositConfirmation(doc,amount);
+      if(yes){yes.click();break;}
+      await sleep(100);
+    }
+    // A native confirmation must exist, otherwise the trade was not confirmed.
+    for(let i=0;i<75;i++){
+      if(depositSucceeded(doc,amount))return true;
+      await sleep(100);
+    }
+    throw Error('Deposit not verified. Torn did not show a matching successful vault deposit message. Check the faction vault before retrying.');
+  }
   async function submitNativeDeposit(input,amount){
     const action=depositButton(input);
     if(!action)throw Error('Deposit Money button not found. Expand the Deposit section in Faction Armory.');
@@ -160,7 +197,8 @@
         const input=depositInput(doc);
         if(!input||!depositButton(input))continue;
         await submitNativeDeposit(input,amount);
-        return {submitted:true,method:'hidden-frame'};
+        const verified=await confirmAndVerify(doc,amount);
+        return {submitted:true,verified,method:'hidden-frame'};
       }
       throw Error('Could not find a usable Faction Armory deposit form in the hidden frame. Torn may block embedded faction pages.');
     } finally {
@@ -182,16 +220,11 @@
         const input=depositInput();
         if(!input)throw Error('Faction deposit form not visible. Expand Armory → Deposit.');
         await submitNativeDeposit(input,x.amount);
-        message('Deposit requested for '+dollars(x.amount)+'. Confirm any Torn dialog and check the faction vault. This script cannot verify completion.');
+        await confirmAndVerify(document,x.amount);
+        message('Faction deposit confirmed by Torn: '+dollars(x.amount)+' credited to the vault.');
       } else {
-        await hiddenArmoryDeposit(x.amount);
-        let current=NaN;
-        try{current=wallet()}catch{}
-        if(Number.isFinite(current)&&current<=x.cash-x.amount){
-          message('Wallet balance decreased after deposit attempt. Check Faction Armory to verify that '+dollars(x.amount)+' was credited.');
-        }else{
-          message('NOT VERIFIED: faction form button was clicked in a hidden frame, but the wallet balance did not confirm the deposit. Money may NOT have moved. Check your faction vault before retrying.',true);
-        }
+        const outcome=await hiddenArmoryDeposit(x.amount);
+        if(outcome.verified)message('Torn confirmed the faction deposit of '+dollars(x.amount)+' in the hidden Armory frame. Check your wallet to confirm the refreshed balance.');
       }
     }catch(error){message('FACTION PANIC: '+String(error?.message||error),true);}
     finally{busy=false;if(button)button.disabled=false;}
