@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SakaLuX Faction PANIC
 // @namespace    https://sakalux.ro/
-// @version      0.2.4
+// @version      0.2.5
 // @description  Faction vault emergency deposit helper. Manual initiation on the faction armory page; no API key.
 // @author       SakaLuX
 // @match        https://www.torn.com/*
@@ -110,12 +110,12 @@
       if(depositSucceeded(doc,amount))return true;
       const yes=depositConfirmation(doc,amount);
       if(yes){yes.click();break;}
-      await sleep(100);
+      await sleep(60);
     }
     // A native confirmation must exist, otherwise the trade was not confirmed.
     for(let i=0;i<75;i++){
       if(depositSucceeded(doc,amount))return true;
-      await sleep(100);
+      await sleep(80);
     }
     throw Error('Deposit not verified. Torn did not show a matching successful vault deposit message. Check the faction vault before retrying.');
   }
@@ -125,7 +125,7 @@
     setReactInput(input,amount);
     // Allow React to enable the button after the amount input event.
     for(let i=0;i<15;i++){
-      await new Promise(resolve=>setTimeout(resolve,100));
+      await new Promise(resolve=>setTimeout(resolve,60));
       const disabled=action.disabled||action.hasAttribute('disabled')||action.getAttribute('aria-disabled')==='true';
       if(!disabled){
         action.click();
@@ -190,7 +190,7 @@
     const started=Date.now();
     try {
       while(Date.now()-started<18000) {
-        await new Promise(resolve=>setTimeout(resolve,300));
+        await new Promise(resolve=>setTimeout(resolve,80));
         let doc;
         try {doc=frame.contentDocument;} catch{throw Error('Torn blocked access to the faction page in the hidden frame.');}
         if(!doc||!doc.body)continue;
@@ -203,7 +203,6 @@
       throw Error('Could not find a usable Faction Armory deposit form in the hidden frame. Torn may block embedded faction pages.');
     } finally {
       // Allow the native submit handler to process the click before unloading.
-      await new Promise(resolve=>setTimeout(resolve,2500));
       frame.remove();
     }
   }
@@ -215,7 +214,6 @@
     try{
       if(!document.hasFocus())throw Error('Focus the Torn page before depositing.');
       const x=calculated();
-      message('FACTION PANIC: preparing '+dollars(x.amount)+' deposit without leaving this page…');
       if(onFaction()) {
         const input=depositInput();
         if(!input)throw Error('Faction deposit form not visible. Expand Armory → Deposit.');
