@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SakaLuX Faction PANIC
 // @namespace    https://sakalux.ro/
-// @version      0.2.2
+// @version      0.2.3
 // @description  Faction vault emergency deposit helper. Manual initiation on the faction armory page; no API key.
 // @author       SakaLuX
 // @match        https://www.torn.com/*
@@ -30,7 +30,7 @@
     return Number(m[1])*({k:1000,m:1000000,b:1000000000}[m[2]?.toLowerCase()]||1);
   };
   const dollars = n => '$'+Math.max(0,Math.floor(n)).toLocaleString('en-US');
-  const onFaction = () => /\/factions\.php$/i.test(location.pathname) && /(?:^|&)step=your(?:&|$)/i.test(location.search.slice(1)) && /tab=armoury|tab=armory/i.test(location.hash);
+  const onFaction = () => /\/factions\.php$/i.test(location.pathname) && /(?:^|&)step=your(?:&|$)/i.test(location.search.slice(1));
   let busy=false,pressTimer=0,suppressClick=false,noticeTimer=0;
   const css=document.createElement('style');css.textContent=`
 #slx-faction-panic-button{position:fixed!important;right:14px!important;bottom:calc(145px + env(safe-area-inset-bottom,0px))!important;z-index:2147483645!important;min-width:100px!important;min-height:48px!important;padding:10px 13px!important;border:1px solid #ff7786!important;border-radius:13px!important;background:linear-gradient(180deg,#aa2339,#631421)!important;color:#fff!important;box-shadow:0 6px 25px #000b!important;font:900 13px Arial,sans-serif!important;letter-spacing:.5px!important;cursor:pointer!important;line-height:1.15!important}
@@ -61,20 +61,41 @@
     if(!Number.isFinite(value))throw Error('Could not read your wallet balance from the current page.');
     return Math.floor(value);
   }
-  function depositInput(doc=document) {
-    const exact=doc.querySelector('input.amount.input-money[aria-label="How much money would you like to deposit?"]');
-    if(exact&&exact.getClientRects().length)return exact;
-    return [...doc.querySelectorAll('input.input-money,input.amount')].find(x=>
-      x.getClientRects().length && /deposit/i.test(String(x.getAttribute('aria-label')||x.getAttribute('placeholder')||'')))||null;
-  }
   function depositButton(input) {
     let ancestor=input?.parentElement;
-    for(let i=0;i<6&&ancestor;i++,ancestor=ancestor.parentElement){
-      const buttons=[...ancestor.querySelectorAll('button,input[type="submit"]')].filter(b=>b.getClientRects().length&&!b.disabled);
-      const found=buttons.find(b=>/deposit( money)?/i.test((b.textContent||b.value||b.getAttribute('aria-label')||'').trim()));
+    // Include disabled buttons: the Deposit Money button is initially disabled
+    // until the user enters an amount. Never confuse it with Deposit Points.
+    for(let i=0;i<8&&ancestor;i++,ancestor=ancestor.parentElement){
+      const buttons=[...ancestor.querySelectorAll('button,input[type="submit"],[role="button"]')];
+      const found=buttons.find(b=>/^deposit money$/i.test(String(b.textContent||b.value||b.getAttribute('aria-label')||'').trim().replace(/\s+/g,' ')));
       if(found)return found;
     }
     return null;
+  }
+  function depositInput(doc=document) {
+    const candidates=[...doc.querySelectorAll('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"])')];
+    const visible=x=>!!x.getClientRects().length;
+    const exact=candidates.find(x=>visible(x)&&/how much money would you like to deposit/i.test(x.getAttribute('aria-label')||''));
+    if(exact)return exact;
+    const named=candidates.find(x=>visible(x)&&/deposit.*money|money.*deposit/i.test(
+      [x.name,x.id,x.getAttribute('aria-label'),x.getAttribute('placeholder')].filter(Boolean).join(' ')));
+    if(named&&depositButton(named))return named;
+    return candidates.find(x=>visible(x)&&depositButton(x))||null;
+  }
+  async function submitNativeDeposit(input,amount){
+    const action=depositButton(input);
+    if(!action)throw Error('Deposit Money button not found. Expand the Deposit section in Faction Armory.');
+    setReactInput(input,amount);
+    // Allow React to enable the button after the amount input event.
+    for(let i=0;i<15;i++){
+      await new Promise(resolve=>setTimeout(resolve,100));
+      const disabled=action.disabled||action.hasAttribute('disabled')||action.getAttribute('aria-disabled')==='true';
+      if(!disabled){
+        action.click();
+        return;
+      }
+    }
+    throw Error('Deposit Money button stayed disabled after entering the amount. The form did not accept the value.');
   }
   function setReactInput(input,value){
     const view=input.ownerDocument.defaultView;
@@ -137,11 +158,8 @@
         try {doc=frame.contentDocument;} catch{throw Error('Torn blocked access to the faction page in the hidden frame.');}
         if(!doc||!doc.body)continue;
         const input=depositInput(doc);
-        const action=input?depositButton(input):null;
-        if(!input||!action)continue;
-        setReactInput(input,amount);
-        // The native button can trigger an additional Torn confirmation.
-        action.click();
+        if(!input||!depositButton(input))continue;
+        await submitNativeDeposit(input,amount);
         return {submitted:true,method:'hidden-frame'};
       }
       throw Error('Could not find a usable Faction Armory deposit form in the hidden frame. Torn may block embedded faction pages.');
@@ -161,10 +179,9 @@
       const x=calculated();
       message('FACTION PANIC: preparing '+dollars(x.amount)+' deposit without leaving this page…');
       if(onFaction()) {
-        const input=depositInput(),action=input?depositButton(input):null;
-        if(!action)throw Error('Faction deposit form not visible. Open Armory → Money / Deposit.');
-        setReactInput(input,x.amount);
-        action.click();
+        const input=depositInput();
+        if(!input)throw Error('Faction deposit form not visible. Expand Armory → Deposit.');
+        await submitNativeDeposit(input,x.amount);
         message('Deposit requested for '+dollars(x.amount)+'. Confirm any Torn dialog and check the faction vault. This script cannot verify completion.');
       } else {
         await hiddenArmoryDeposit(x.amount);
