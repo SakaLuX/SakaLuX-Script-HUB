@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SakaLuX Faction PANIC
 // @namespace    https://sakalux.ro/
-// @version      0.2.1
+// @version      0.2.2
 // @description  Faction vault emergency deposit helper. Manual initiation on the faction armory page; no API key.
 // @author       SakaLuX
 // @match        https://www.torn.com/*
@@ -142,7 +142,7 @@
         setReactInput(input,amount);
         // The native button can trigger an additional Torn confirmation.
         action.click();
-        return;
+        return {submitted:true,method:'hidden-frame'};
       }
       throw Error('Could not find a usable Faction Armory deposit form in the hidden frame. Torn may block embedded faction pages.');
     } finally {
@@ -165,10 +165,17 @@
         if(!action)throw Error('Faction deposit form not visible. Open Armory → Money / Deposit.');
         setReactInput(input,x.amount);
         action.click();
+        message('Deposit requested for '+dollars(x.amount)+'. Confirm any Torn dialog and check the faction vault. This script cannot verify completion.');
       } else {
         await hiddenArmoryDeposit(x.amount);
+        let current=NaN;
+        try{current=wallet()}catch{}
+        if(Number.isFinite(current)&&current<=x.cash-x.amount){
+          message('Wallet balance decreased after deposit attempt. Check Faction Armory to verify that '+dollars(x.amount)+' was credited.');
+        }else{
+          message('NOT VERIFIED: faction form button was clicked in a hidden frame, but the wallet balance did not confirm the deposit. Money may NOT have moved. Check your faction vault before retrying.',true);
+        }
       }
-      message('Deposit action triggered for '+dollars(x.amount)+'. Verify your wallet and faction vault balance; Torn may still require confirmation.');
     }catch(error){message('FACTION PANIC: '+String(error?.message||error),true);}
     finally{busy=false;if(button)button.disabled=false;}
   }
@@ -193,7 +200,7 @@
     if(!document.body||document.getElementById('slx-faction-panic-button'))return;
     const b=document.createElement('button');b.type='button';b.id='slx-faction-panic-button';
     b.innerHTML='PANIC<small>FACTION</small>';
-    b.title='Tap: deposit to faction from any page (experimental) · long-press: settings';
+    b.title='Experimental: may not deposit from another page · long-press: settings';
     // Drag with mouse or touch; a stationary long press still opens settings.
     b.style.setProperty('touch-action','none','important');
     let dragging=null;
