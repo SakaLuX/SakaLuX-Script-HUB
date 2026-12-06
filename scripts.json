@@ -638,6 +638,7 @@
       "category": "Gym",
       "description": "SakaLuX Gym Optimizer — inline gym ratios, history, Train Next and verified-gym recommendations.",
       "id": "gym-optimizer",
+      "metaUrl": "https://raw.githubusercontent.com/SakaLuX/SakaLuX-Script-HUB/main/SakaLuX-Gym-Optimizer.meta.js",
       "icon": "🏋️",
       "name": "Gym Optimizer",
       "type": "addon",
