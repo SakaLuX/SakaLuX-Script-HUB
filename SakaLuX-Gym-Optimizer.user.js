@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SakaLuX Gym Optimizer
 // @namespace    https://sakalux.ro/
-// @version      1.7.18
+// @version      1.7.19
 // @description  Safe Gym stat planner with confirmed-only gym suggestions. TornPDA/Tampermonkey.
 // @author       SakaLuX
 // @match        https://www.torn.com/*
@@ -16,7 +16,7 @@
 // Gym bootstrap: publish proof of script execution before Shared Core or UI initializes.
 ;(() => {
   try {
-    const id='gym-optimizer',v='1.7.18',root=document.documentElement;
+    const id='gym-optimizer',v='1.7.19',root=document.documentElement;
     if(!root)return;
     root.setAttribute('data-sakalux-installed-'+id,v);
     root.setAttribute('data-sakalux-gym-boot','loaded');
@@ -867,7 +867,7 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
   // Register in a DOM bridge visible across userscript execution contexts.
   // Do this before the duplicate-instance guard: legacy live instances can still be detected.
   try {
-    const ver='1.7.18',id='gym-optimizer';
+    const ver='1.7.19',id='gym-optimizer';
     const html=document.documentElement;
     html?.setAttribute('data-sakalux-installed-'+id,ver);
     let node=document.getElementById('sakalux-module-bridge-'+id);
@@ -1083,7 +1083,7 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
     }
     return found;
   }
-  function plannerStats(live){
+  function verifiedPlannerStats(live){
     const api={};
     if(gymApi.data && Date.now()-(gymApi.statsAt||0)<60000){
       for(const name of stats){
@@ -1091,7 +1091,13 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
         if(Number.isFinite(value)&&value>0)api[name]=value;
       }
     }
-    return {...state.values,...api,...live};
+    return {...api,...live};
+  }
+  function plannerStats(live){return {...state.values,...verifiedPlannerStats(live)};}
+  function verifiedNextAction(live,gym){
+    const actual=verifiedPlannerStats(live);
+    if(!stats.every(n=>Number(actual[n])>0))return {label:'WAIT FOR VERIFIED STATS',disabled:true};
+    return gymNextAction(recommendedTraining(actual)?.stat,gym);
   }
   function nativeStatTile(name){
     const candidates=[...document.querySelectorAll('button,input[type="button"],[role="button"]')]
@@ -1320,7 +1326,7 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
   }
   function registerGym(){
     try{
-      const version='1.7.18',id='gym-optimizer';
+      const version='1.7.19',id='gym-optimizer';
       window.__SakaLuXInstalledVersions=window.__SakaLuXInstalledVersions||{};
       window.__SakaLuXInstalledVersions[id]=version;
       document.documentElement?.setAttribute('data-sakalux-installed-'+id,version);
@@ -1610,8 +1616,8 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
   }
   let gymTransitionPending=null;
   function onGymNextAction(){
-    const current=nativeStats(),actual={...state.values,...current};
-    if(!stats.every(n=>current[n]>0)){render();return;}
+    const current=nativeStats(),actual=verifiedPlannerStats(current);
+    if(!stats.every(n=>actual[n]>0)){render();return;}
     const next=recommendedTraining(actual);
     if(!next){render();return}
     const action=gymNextAction(next.stat);
@@ -1785,9 +1791,9 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
     const tab=panel.dataset.tab||'OVERVIEW';
     const esc=escape;
     const tabs=['OVERVIEW','HISTORY','EXPORT','SETTINGS','INFO'];
-    const header='<div class="sf-top"><strong>SAKALUX GYM</strong><span>v1.7.18 · DEXTERITY HIGH</span></div><div class="sf-tabs">'+tabs.map(t=>'<button data-tab="'+t+'" class="'+(tab===t?'active':'')+'">'+t+'</button>').join('')+'</div>';
+    const header='<div class="sf-top"><strong>SAKALUX GYM</strong><span>v1.7.19 · DEXTERITY HIGH</span></div><div class="sf-tabs">'+tabs.map(t=>'<button data-tab="'+t+'" class="'+(tab===t?'active':'')+'">'+t+'</button>').join('')+'</div>';
     const info='<div class="sf-overview"><div><div class="sf-eyebrow">RATIO HEALTH</div><div class="sf-ratio"><b>'+(!complete?' - ':pct>=98?'A':pct>=90?'B':pct>=80?'C':'D')+'</b><span>'+(!complete?'Awaiting stats':pct+'% toward targets')+'<small>SakaLuX Ratio</small></span></div></div><div style="text-align:right"><div class="sf-eyebrow">TOTAL BATTLE STATS</div><div class="sf-total">'+(total?fmt(total):' - ')+'</div><div class="sf-gain">'+(gain==null?'AWAITING NEXT TRAIN':'+'+fmt(gain)+' SINCE LAST TRAIN')+'</div></div></div>';
-    const nextAction=stats.every(n=>live[n]>0)?gymNextAction(next?.stat,gym):{label:'WAIT FOR NATIVE STATS',disabled:true};
+    const nextAction=verifiedNextAction(live,gym);
     const train='<div class="sf-section">TRAIN NEXT</div><div class="sf-card">'
       +(next?'<div class="sf-main" style="color:'+statColors[next.stat]+'">'+esc(next.stat)+'</div><div>Currently '+fmt(actual[next.stat])+' - Target '+fmt(next.target||targets[next.stat])+' - Need +'+fmt(next.gap)+'</div>':'<div class="sf-main">Waiting for stat values</div>')
       +'<div class="sf-actions slx-next-action"><button type="button" id="slx-gym-next-action"'+(nextAction.disabled?' disabled':'')+'>'+esc(nextAction.label)+'</button></div>'
@@ -1872,7 +1878,7 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
   const open=()=>{render();mount();};
   const close=()=>{panel.hidden=true};
   toggle.onclick=open;panel.querySelector('[data-settings]').onclick=()=>{panel.classList.toggle('expanded');panel.querySelector('[data-settings]').textContent=panel.classList.contains('expanded')?'Close settings ^':'Settings v'};
-  window.SakaLuXGymOptimizer={open,close,refresh:render,version:'1.7.18',getState:()=>({...state})};
+  window.SakaLuXGymOptimizer={open,close,refresh:render,version:'1.7.19',getState:()=>({...state})};
   // Insert ONLY as a normal-flow sibling of Torn's actual training tile group.
   // Previous gym-root insertion overlapped the stat/HUD section on TornPDA.
   function trainingAnchor(){
@@ -1943,7 +1949,7 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
     if(!button)return;
     const live=nativeStats(),actual=plannerStats(live);
     const next=recommendedTraining(actual);
-    const action=stats.every(n=>live[n]>0)?gymNextAction(next?.stat):{label:'WAIT FOR NATIVE STATS',disabled:true};
+    const action=verifiedNextAction(live);
     if(button.textContent!==action.label)button.textContent=action.label;
     if(button.disabled!==Boolean(action.disabled))button.disabled=Boolean(action.disabled);
   }
@@ -1969,7 +1975,7 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
   }
   scheduleGymAutoRefresh();
   let lastUrl=location.href;
-  let previousGymUiName=null,lastStatSignature='';
+  let previousGymUiName=null,lastStatSignature='',lastFallbackRefresh=0;
   setInterval(()=>{
     // Preserve the existing route state, but avoid repeated DOM work while TornPDA is backgrounded.
     if(document.hidden)return;
@@ -1977,7 +1983,8 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
     else scheduleGymAutoRefresh();
     registerGym();mount();watchGymHistory();syncNextActionButton();
     if(onGym()&&state.enabled&&(panel.dataset.tab||'OVERVIEW')==='OVERVIEW'){
-      const live=nativeStats(),signature=JSON.stringify([live,plannerStats(live)]);
+      const live=nativeStats(),signature=JSON.stringify([live,plannerStats(live),verifiedPlannerStats(live)]);
+      if(stats.some(n=>!live[n])&&hubApiKey()&&Date.now()-lastFallbackRefresh>=45000&&Date.now()-(gymApi.statsAt||0)>=45000&&!gymApiRefreshPending){lastFallbackRefresh=Date.now();void refreshGymApi();}
       if(signature!==lastStatSignature){lastStatSignature=signature;render();}
     }else lastStatSignature='';
     const current=confirmedGym();
