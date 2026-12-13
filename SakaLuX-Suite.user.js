@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SakaLuX Suite [EXPERIMENTAL]
 // @namespace    sakalux.suite
-// @version      0.9.1026
+// @version      0.9.1027
 // @description  Complete modular SakaLuX toolkit for Torn PDA / Tampermonkey.
 // @author       SakaLuX [2380374]
 // @copyright    2026 SakaLuX [2380374]
@@ -1121,7 +1121,7 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
  * settings migration and TornPDA compatibility. */
 (() => {
   "use strict";
-  const VERSION = '0.9.1026';
+  const VERSION = '0.9.1027';
   const SUITE = Object.freeze({
     name: "SakaLuX Suite",
     version: VERSION,
@@ -1160,6 +1160,7 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
       racingChampionship: false,
       casinoEdgeScanner: false,
       lotteryMaxBuy: true,
+      graffitiSprayGuide: false,
       targetAlerts: false,
       chainAlarm: false,
       enhancer: false,
@@ -3218,6 +3219,8 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
     if (state.routeTimer) clearInterval(state.routeTimer);
 
     const checkRoute = () => {
+      const graffiti = getModuleDefinition('graffitiSprayGuide');
+      if (graffiti && shouldEnableModule(graffiti) && !state.activeModules.has(graffiti.id)) startModule(graffiti);
       if (location.href === state.lastUrl) return;
       state.lastUrl = location.href;
       createLauncher();
@@ -11518,7 +11521,7 @@ const SCRIPT_ID = 'sakalux-edge-scanner';
     const BY_TITLE=[[/east/i,'East Side'],[/west/i,'West Side'],[/north/i,'North Side'],[/residential/i,'Residential'],[/red[-\s]?light/i,'Red-Light'],[/financial/i,'Financial'],[/city\s*cent/i,'City Center']];
     let observer=null,timer=0,recoveryTimer=0,active=false,writing=false;
 
-    function onPage(){if(!/sid=crimes/i.test(location.href))return false;if(/graffiti/i.test(location.hash||location.href))return true;const list=cards();return list.some(c=>zone(c)==='East Side'&&sprayHost(c))&&list.some(c=>zone(c)==='West Side'&&sprayHost(c))&&list.some(c=>zone(c)==='North Side'&&sprayHost(c));}
+    function onPage(){if(!/sid=crimes|\/crimes(?:\.php)?(?:[/?#]|$)/i.test(location.href))return false;if(/graffiti/i.test(location.href))return true;const list=cards();return list.some(c=>zone(c)==='East Side'&&sprayHost(c))&&list.some(c=>zone(c)==='West Side'&&sprayHost(c))&&list.some(c=>zone(c)==='North Side'&&sprayHost(c));}
     function ensureStyle(){
       if(document.getElementById(STYLE_ID))return;
       const st=document.createElement('style');st.id=STYLE_ID;st.textContent=`
@@ -11582,9 +11585,9 @@ const SCRIPT_ID = 'sakalux-edge-scanner';
       const h=sel.host;h.classList.add('slx-graf-spray-host');let box=h.querySelector(':scope > .slx-graf-spray-advisor');if(!box){box=document.createElement('span');box.className='slx-graf-spray-advisor';h.appendChild(box);}
       const repMatch=sel.colour===best.rep,cashMatch=sel.colour===best.cash;const html=chip('rep',best.rep,repMatch)+chip('cash',best.cash,cashMatch);if(box.innerHTML!==html)box.innerHTML=html;markLow(card,sel.percent,h);
     }
-    function render(){if(!active||!onPage()){clean();return;}ensureStyle();const list=cards();if(!list.length)return;writing=true;try{list.forEach(paint);}finally{observer?.takeRecords?.();writing=false;}}
+    function render(){if(!active||!onPage()){clean();return;}ensureStyle();const list=cards();if(!list.length)return;writing=true;try{for(const card of list){try{paint(card);}catch(error){console.warn('[SakaLuX Graffiti] Card render failed',error);}}}finally{observer?.takeRecords?.();writing=false;}}
     function schedule(){if(!active||writing||timer)return;timer=setTimeout(()=>{timer=0;render();},100);}
-    function init(){active=true;if(!observer){observer=new MutationObserver(schedule);observer.observe(document.documentElement,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['aria-label','title','alt','class','src','srcset']});}window.addEventListener('hashchange',schedule,{passive:true});window.addEventListener('popstate',schedule,{passive:true});if(!recoveryTimer)recoveryTimer=setInterval(()=>{if(!document.hidden&&/sid=crimes/i.test(location.href))schedule();},1500);schedule();}
+    function init(){active=true;if(!observer){observer=new MutationObserver(schedule);observer.observe(document.documentElement,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['aria-label','title','alt','class','src','srcset']});}window.addEventListener('hashchange',schedule,{passive:true});window.addEventListener('popstate',schedule,{passive:true});if(!recoveryTimer)recoveryTimer=setInterval(()=>{if(!document.hidden)schedule();},1500);schedule();}
     function destroy(){active=false;clearTimeout(timer);timer=0;clearInterval(recoveryTimer);recoveryTimer=0;observer?.disconnect();observer=null;window.removeEventListener('hashchange',schedule);window.removeEventListener('popstate',schedule);clean();document.getElementById(STYLE_ID)?.remove();}
     return {init,destroy,onRouteChange:schedule};
   }
@@ -47937,7 +47940,7 @@ function scan(){
 /* SAKALUX_SUITE_0947_STABLE_UI_PATCH */
 (() => {
 'use strict';
-const VERSION='0.9.1026';
+const VERSION='0.9.1027';
 const MODULES=[
  ['enhancer','Enhancer Guard','SakaLuXEnhancerGuard'],
  ['bazaar','Bazaar Thanker','SakaLuXBazaarThanker'],
@@ -48023,7 +48026,7 @@ function refreshAll(){
 }
 function graffitiPage(){const t=txt(document.body);return /\bGraffiti\b/i.test(t)&&/East Side/i.test(t)&&/West Side/i.test(t)&&/North Side/i.test(t);}
 function mode(){const v=localStorage.getItem(MODE_KEY);return ['BOTH','REP','CASH'].includes(v)?v:'BOTH';}
-function setMode(v){localStorage.setItem(MODE_KEY,v);renderGraffiti();}
+function setMode(v){localStorage.setItem(MODE_KEY,v);}
 function locationLeaves(){
  const names=Object.keys(HINT);return all('body *').filter(e=>e.children.length===0&&names.includes(txt(e)));
 }
@@ -48037,10 +48040,10 @@ function renderGraffiti(){
  for(const leaf of locationLeaves()){const name=txt(leaf);const row=rowForLeaf(leaf);if(!row||seen.has(row))continue;seen.add(row);rows.push(row);const h=HINT[name],nt=nextTier(tagCount(row,name));const b=document.createElement('span');b.className='slx-graf-947-badge';const parts=[];if(m==='BOTH'||m==='REP')parts.push(`<span class="slx-graf-947-rep">⭐ REP ${h.rep}</span>`);if(m==='BOTH'||m==='CASH')parts.push(`<span class="slx-graf-947-cash">💰 CASH ${h.cash}</span>`);if(nt)parts.push(`<span>+${nt.left} → ${nt.tier}</span>`);b.innerHTML=parts.join(' · ');leaf.insertAdjacentElement('afterend',b);}
  if(rows.length){const first=rows[0],host=first.parentElement;if(host){const bar=document.createElement('div');bar.id='slx-graf-947-strip';bar.className='slx-graf-947-strip';bar.innerHTML=`<b>Graffiti Spray Guide</b><button data-m="BOTH">BOTH</button><button data-m="REP">REP</button><button data-m="CASH">CASH</button>`;bar.querySelectorAll('button').forEach(b=>{b.disabled=b.dataset.m===m;b.onclick=()=>setMode(b.dataset.m);});host.insertBefore(bar,first);}}
 }
-function tick(){refreshAll();renderGraffiti();}
+function tick(){refreshAll();}
 window.addEventListener('SakaLuX:ModuleReady',()=>setTimeout(refreshAll,30),{passive:true});
 window.addEventListener('SakaLuX:ScriptHubReady',()=>setTimeout(refreshAll,30),{passive:true});
-window.addEventListener('hashchange',()=>setTimeout(renderGraffiti,80),{passive:true});
+// Graffiti is owned exclusively by the Suite module lifecycle.
 let q=0;new MutationObserver(()=>{if(q)return;q=setTimeout(()=>{q=0;tick();},260);}).observe(document.documentElement,{childList:true,subtree:true});
 setInterval(refreshAll,1500);setTimeout(tick,80);
 window.SakaLuXSuiteStableUiPatch={version:VERSION,refresh:tick};
