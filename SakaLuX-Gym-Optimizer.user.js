@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SakaLuX Gym Optimizer
 // @namespace    https://sakalux.ro/
-// @version      1.7.17
+// @version      1.7.18
 // @description  Safe Gym stat planner with confirmed-only gym suggestions. TornPDA/Tampermonkey.
 // @author       SakaLuX
 // @match        https://www.torn.com/*
@@ -16,7 +16,7 @@
 // Gym bootstrap: publish proof of script execution before Shared Core or UI initializes.
 ;(() => {
   try {
-    const id='gym-optimizer',v='1.7.17',root=document.documentElement;
+    const id='gym-optimizer',v='1.7.18',root=document.documentElement;
     if(!root)return;
     root.setAttribute('data-sakalux-installed-'+id,v);
     root.setAttribute('data-sakalux-gym-boot','loaded');
@@ -867,7 +867,7 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
   // Register in a DOM bridge visible across userscript execution contexts.
   // Do this before the duplicate-instance guard: legacy live instances can still be detected.
   try {
-    const ver='1.7.17',id='gym-optimizer';
+    const ver='1.7.18',id='gym-optimizer';
     const html=document.documentElement;
     html?.setAttribute('data-sakalux-installed-'+id,ver);
     let node=document.getElementById('sakalux-module-bridge-'+id);
@@ -1053,15 +1053,45 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
     // searching arbitrary ancestors that may contain multiple stats or panels.
     for(const name of stats){
       const tile=nativeStatTile(name);
-      if(!tile)continue;
-      const text=String(tile.innerText||tile.textContent||'').replace(/\s+/g,' ').trim();
+      const text=tile ? String(tile.innerText||tile.textContent||'').replace(/\s+/g,' ').trim() : '';
       const match=text.match(new RegExp('^'+name+'\\s*[:\\-]?\\s*([\\d,]+(?:\\.\\d+)?)(?=\\s|$)','i'));
       if(match){
         const value=statNumber(match[1]);
         if(Number.isFinite(value)&&value>0)found[name]=value;
       }
     }
+    // Read-only fallback: exact visible native stat heading, independent of Train.
+    if(onGym() && stats.some(n=>!found[n])){
+      const labels=document.querySelectorAll('h2,h3,h4,span,div,strong,label');
+      for(const el of labels){
+        if(panel.contains(el)||el.closest('[id^="slx-"],[id^="sakalux-"]')||!el.getClientRects().length)continue;
+        const label=String(el.innerText||el.textContent||'').trim();
+        const name=stats.find(n=>!found[n]&&label.toLowerCase()===n.toLowerCase());
+        if(!name)continue;
+        for(let node=el.parentElement,depth=0;node&&depth<3;node=node.parentElement,depth++){
+          if(node.contains(panel)||!node.getClientRects().length)break;
+          const text=String(node.innerText||node.textContent||'').trim().replace(/\s+/g,' ');
+          if(stats.some(n=>n!==name&&new RegExp('\\b'+n+'\\b','i').test(text)))break;
+          const m=text.match(new RegExp('^'+name+'\\s*[:\\-]?\\s+((?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?)(?=\\s|$)','i'));
+          if(m&&!/^\s*(?:%|energy|e\b|per\b)/i.test(text.slice(m[0].length))){
+            const value=statNumber(m[1]);
+            if(Number.isFinite(value)&&value>0)found[name]=value;
+            break;
+          }
+        }
+      }
+    }
     return found;
+  }
+  function plannerStats(live){
+    const api={};
+    if(gymApi.data && Date.now()-(gymApi.statsAt||0)<60000){
+      for(const name of stats){
+        const value=Number(gymApi.data[name.toLowerCase()]);
+        if(Number.isFinite(value)&&value>0)api[name]=value;
+      }
+    }
+    return {...state.values,...api,...live};
   }
   function nativeStatTile(name){
     const candidates=[...document.querySelectorAll('button,input[type="button"],[role="button"]')]
@@ -1290,7 +1320,7 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
   }
   function registerGym(){
     try{
-      const version='1.7.17',id='gym-optimizer';
+      const version='1.7.18',id='gym-optimizer';
       window.__SakaLuXInstalledVersions=window.__SakaLuXInstalledVersions||{};
       window.__SakaLuXInstalledVersions[id]=version;
       document.documentElement?.setAttribute('data-sakalux-installed-'+id,version);
@@ -1370,7 +1400,7 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
       gymApi.status='Updated via '+source+': '+seen+'/9 perk categories available';
       try{
         const data=await apiRequest('https://api.torn.com/user/?selections=bars,gym,battlestats&key='+encodeURIComponent(key));
-        if(data&&!data.error)gymApi.data=data;
+        if(data&&!data.error){gymApi.data=data;gymApi.statsAt=Date.now();}
       }catch(e){} // Optional secondary context must not hide valid perk results.
     }catch(e){
       gymApi.status='Unavailable ('+source+'): '+String(e.message||e).replace(key,'[key]').slice(0,100);
@@ -1581,6 +1611,7 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
   let gymTransitionPending=null;
   function onGymNextAction(){
     const current=nativeStats(),actual={...state.values,...current};
+    if(!stats.every(n=>current[n]>0)){render();return;}
     const next=recommendedTraining(actual);
     if(!next){render();return}
     const action=gymNextAction(next.stat);
@@ -1737,7 +1768,7 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
       .filter(x=>x.gap>0).sort((a,b)=>b.gap-a.gap)[0]||null;
   }
   function render(){
-    const live=nativeStats(),actual={...state.values,...live};
+    const live=nativeStats(),actual=plannerStats(live);
     const active=stats.filter(n=>Number(state.weights[n])>0 && Number(actual[n])>0);
     const baseline=active.length?Math.max(...active.map(n=>actual[n]/state.weights[n])):0;
     const targets=Object.fromEntries(stats.map(n=>[n,Number(state.weights[n])>0?Math.ceil(baseline*state.weights[n]):0]));
@@ -1754,9 +1785,9 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
     const tab=panel.dataset.tab||'OVERVIEW';
     const esc=escape;
     const tabs=['OVERVIEW','HISTORY','EXPORT','SETTINGS','INFO'];
-    const header='<div class="sf-top"><strong>SAKALUX GYM</strong><span>v1.7.17 · DEXTERITY HIGH</span></div><div class="sf-tabs">'+tabs.map(t=>'<button data-tab="'+t+'" class="'+(tab===t?'active':'')+'">'+t+'</button>').join('')+'</div>';
+    const header='<div class="sf-top"><strong>SAKALUX GYM</strong><span>v1.7.18 · DEXTERITY HIGH</span></div><div class="sf-tabs">'+tabs.map(t=>'<button data-tab="'+t+'" class="'+(tab===t?'active':'')+'">'+t+'</button>').join('')+'</div>';
     const info='<div class="sf-overview"><div><div class="sf-eyebrow">RATIO HEALTH</div><div class="sf-ratio"><b>'+(!complete?' - ':pct>=98?'A':pct>=90?'B':pct>=80?'C':'D')+'</b><span>'+(!complete?'Awaiting stats':pct+'% toward targets')+'<small>SakaLuX Ratio</small></span></div></div><div style="text-align:right"><div class="sf-eyebrow">TOTAL BATTLE STATS</div><div class="sf-total">'+(total?fmt(total):' - ')+'</div><div class="sf-gain">'+(gain==null?'AWAITING NEXT TRAIN':'+'+fmt(gain)+' SINCE LAST TRAIN')+'</div></div></div>';
-    const nextAction=gymNextAction(next?.stat,gym);
+    const nextAction=stats.every(n=>live[n]>0)?gymNextAction(next?.stat,gym):{label:'WAIT FOR NATIVE STATS',disabled:true};
     const train='<div class="sf-section">TRAIN NEXT</div><div class="sf-card">'
       +(next?'<div class="sf-main" style="color:'+statColors[next.stat]+'">'+esc(next.stat)+'</div><div>Currently '+fmt(actual[next.stat])+' - Target '+fmt(next.target||targets[next.stat])+' - Need +'+fmt(next.gap)+'</div>':'<div class="sf-main">Waiting for stat values</div>')
       +'<div class="sf-actions slx-next-action"><button type="button" id="slx-gym-next-action"'+(nextAction.disabled?' disabled':'')+'>'+esc(nextAction.label)+'</button></div>'
@@ -1841,7 +1872,7 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
   const open=()=>{render();mount();};
   const close=()=>{panel.hidden=true};
   toggle.onclick=open;panel.querySelector('[data-settings]').onclick=()=>{panel.classList.toggle('expanded');panel.querySelector('[data-settings]').textContent=panel.classList.contains('expanded')?'Close settings ^':'Settings v'};
-  window.SakaLuXGymOptimizer={open,close,refresh:render,version:'1.7.17',getState:()=>({...state})};
+  window.SakaLuXGymOptimizer={open,close,refresh:render,version:'1.7.18',getState:()=>({...state})};
   // Insert ONLY as a normal-flow sibling of Torn's actual training tile group.
   // Previous gym-root insertion overlapped the stat/HUD section on TornPDA.
   function trainingAnchor(){
@@ -1910,9 +1941,9 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
     if((panel.dataset.tab||'OVERVIEW')!=='OVERVIEW')return;
     const button=body.querySelector('#slx-gym-next-action');
     if(!button)return;
-    const actual={...state.values,...nativeStats()};
+    const live=nativeStats(),actual=plannerStats(live);
     const next=recommendedTraining(actual);
-    const action=gymNextAction(next?.stat);
+    const action=stats.every(n=>live[n]>0)?gymNextAction(next?.stat):{label:'WAIT FOR NATIVE STATS',disabled:true};
     if(button.textContent!==action.label)button.textContent=action.label;
     if(button.disabled!==Boolean(action.disabled))button.disabled=Boolean(action.disabled);
   }
@@ -1938,13 +1969,17 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
   }
   scheduleGymAutoRefresh();
   let lastUrl=location.href;
-  let previousGymUiName=null;
+  let previousGymUiName=null,lastStatSignature='';
   setInterval(()=>{
     // Preserve the existing route state, but avoid repeated DOM work while TornPDA is backgrounded.
     if(document.hidden)return;
     if(location.href!==lastUrl){lastUrl=location.href;scheduleGymAutoRefresh();render()}
     else scheduleGymAutoRefresh();
     registerGym();mount();watchGymHistory();syncNextActionButton();
+    if(onGym()&&state.enabled&&(panel.dataset.tab||'OVERVIEW')==='OVERVIEW'){
+      const live=nativeStats(),signature=JSON.stringify([live,plannerStats(live)]);
+      if(signature!==lastStatSignature){lastStatSignature=signature;render();}
+    }else lastStatSignature='';
     const current=confirmedGym();
     if(current&&current!==previousGymUiName){
       previousGymUiName=current;
