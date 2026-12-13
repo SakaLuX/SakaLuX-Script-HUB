@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SakaLuX Gym Optimizer
 // @namespace    https://sakalux.ro/
-// @version      1.7.19
+// @version      1.7.20
 // @description  Safe Gym stat planner with confirmed-only gym suggestions. TornPDA/Tampermonkey.
 // @author       SakaLuX
 // @match        https://www.torn.com/*
@@ -16,7 +16,7 @@
 // Gym bootstrap: publish proof of script execution before Shared Core or UI initializes.
 ;(() => {
   try {
-    const id='gym-optimizer',v='1.7.19',root=document.documentElement;
+    const id='gym-optimizer',v='1.7.20',root=document.documentElement;
     if(!root)return;
     root.setAttribute('data-sakalux-installed-'+id,v);
     root.setAttribute('data-sakalux-gym-boot','loaded');
@@ -867,7 +867,7 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
   // Register in a DOM bridge visible across userscript execution contexts.
   // Do this before the duplicate-instance guard: legacy live instances can still be detected.
   try {
-    const ver='1.7.19',id='gym-optimizer';
+    const ver='1.7.20',id='gym-optimizer';
     const html=document.documentElement;
     html?.setAttribute('data-sakalux-installed-'+id,ver);
     let node=document.getElementById('sakalux-module-bridge-'+id);
@@ -1099,22 +1099,26 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
     if(!stats.every(n=>Number(actual[n])>0))return {label:'WAIT FOR VERIFIED STATS',disabled:true};
     return gymNextAction(recommendedTraining(actual)?.stat,gym);
   }
+  function nativeTrainButtons(root){
+    return [...root.querySelectorAll('button,input[type="button"],input[type="submit"],[role="button"],a,[class*="train" i]')].filter(b=>{
+      if(panel.contains(b)||!b.getClientRects().length)return false;
+      const labels=[b.innerText,b.textContent,b.value,b.getAttribute('aria-label'),b.getAttribute('title')];
+      return labels.some(t=>/^train$/i.test(String(t||'').trim()));
+    }).filter((b,_,all)=>!all.some(c=>c!==b&&b.contains(c)&&c.matches('button,input,[role="button"],a')));
+  }
   function nativeStatTile(name){
-    const candidates=[...document.querySelectorAll('button,input[type="button"],[role="button"]')]
-      .filter(b=>!panel.contains(b)&&/^train$/i.test((b.innerText||b.textContent||b.value||'').trim()));
-    for(const button of candidates){
-      let node=button.parentElement;
-      for(let depth=0;node&&depth<7;depth++,node=node.parentElement){
-        if(node.contains(panel))break;
-        const text=(node.innerText||node.textContent||'').trim().replace(/\s+/g,' ');
-        // Torn stat tiles also contain decimal current stats, energy costs,
-        // and native repetition steppers. A stat heading must lead the tile.
-        if(new RegExp('^'+name+'\\s+[\\d,.]+\\b','i').test(text) &&
-           node.querySelectorAll('button,input[type="button"],[role="button"]').length<12)
-          return node;
+    if(!onGym())return null;
+    const matches=new Set();
+    for(const button of nativeTrainButtons(document)){
+      for(let node=button.parentElement,depth=0;node&&depth<9;depth++,node=node.parentElement){
+        if(node.contains(panel)||node===document.body)break;
+        const text=String(node.innerText||node.textContent||'').trim().replace(/\s+/g,' ');
+        if(stats.some(other=>other!==name&&new RegExp('\\b'+other+'\\b','i').test(text)))break;
+        const heading=[...node.querySelectorAll('span,div,strong,label,h2,h3,h4,b')].some(el=>new RegExp('^'+name+'(?:\\s*[:\\-]?\\s*[\\d,.]+)?$','i').test(String(el.innerText||el.textContent||'').trim()));
+        if((heading||new RegExp('^'+name+'\\s*[\\d,.]+','i').test(text))&&/\d+\s*energy\s*per\s*train/i.test(text)&&nativeTrainButtons(node).length===1){matches.add(node);break;}
       }
     }
-    return null;
+    return matches.size===1?[...matches][0]:null;
   }
   // Read the energy cost only from the native card belonging to this stat.
   // TornPDA can render the heading, cost and TRAIN button in sibling wrappers.
@@ -1280,8 +1284,7 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
   function clickNativeTrain(stat){
     const tile=nativeStatTile(stat);
     if(!tile)return false;
-    const train=[...tile.querySelectorAll('button,input[type="button"],[role="button"]')]
-      .find(b=>/^train$/i.test((b.innerText||b.textContent||b.value||'').trim())&&!b.disabled&&b.getAttribute('aria-disabled')!=='true');
+    const train=nativeTrainButtons(tile).find(b=>!b.disabled&&b.getAttribute('aria-disabled')!=='true');
     if(!train)return false;
     train.click();return true;
   }
@@ -1326,7 +1329,7 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
   }
   function registerGym(){
     try{
-      const version='1.7.19',id='gym-optimizer';
+      const version='1.7.20',id='gym-optimizer';
       window.__SakaLuXInstalledVersions=window.__SakaLuXInstalledVersions||{};
       window.__SakaLuXInstalledVersions[id]=version;
       document.documentElement?.setAttribute('data-sakalux-installed-'+id,version);
@@ -1603,9 +1606,7 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
     const affordable=Math.floor(energy.value/cost);
     if(affordable!==null&&affordable<1)
       return {step:'blocked',label:'INSUFFICIENT ENERGY - NEED '+cost+' E',disabled:true};
-    const train=[...control.tile.querySelectorAll('button,input[type="button"],[role="button"]')]
-      .find(b=>/^train$/i.test((b.innerText||b.textContent||b.value||'').trim())
-         &&!b.disabled&&b.getAttribute('aria-disabled')!=='true');
+    const train=nativeTrainButtons(control.tile).find(b=>!b.disabled&&b.getAttribute('aria-disabled')!=='true');
     if(!train)return {step:'blocked',label:'WAIT FOR NATIVE TRAIN',disabled:true};
     // Torn receives exactly one native TRAIN click. The user-selected count may
     // be 999, while only fewer repetitions are affordable; Torn validates and
@@ -1791,7 +1792,7 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
     const tab=panel.dataset.tab||'OVERVIEW';
     const esc=escape;
     const tabs=['OVERVIEW','HISTORY','EXPORT','SETTINGS','INFO'];
-    const header='<div class="sf-top"><strong>SAKALUX GYM</strong><span>v1.7.19 · DEXTERITY HIGH</span></div><div class="sf-tabs">'+tabs.map(t=>'<button data-tab="'+t+'" class="'+(tab===t?'active':'')+'">'+t+'</button>').join('')+'</div>';
+    const header='<div class="sf-top"><strong>SAKALUX GYM</strong><span>v1.7.20 · DEXTERITY HIGH</span></div><div class="sf-tabs">'+tabs.map(t=>'<button data-tab="'+t+'" class="'+(tab===t?'active':'')+'">'+t+'</button>').join('')+'</div>';
     const info='<div class="sf-overview"><div><div class="sf-eyebrow">RATIO HEALTH</div><div class="sf-ratio"><b>'+(!complete?' - ':pct>=98?'A':pct>=90?'B':pct>=80?'C':'D')+'</b><span>'+(!complete?'Awaiting stats':pct+'% toward targets')+'<small>SakaLuX Ratio</small></span></div></div><div style="text-align:right"><div class="sf-eyebrow">TOTAL BATTLE STATS</div><div class="sf-total">'+(total?fmt(total):' - ')+'</div><div class="sf-gain">'+(gain==null?'AWAITING NEXT TRAIN':'+'+fmt(gain)+' SINCE LAST TRAIN')+'</div></div></div>';
     const nextAction=verifiedNextAction(live,gym);
     const train='<div class="sf-section">TRAIN NEXT</div><div class="sf-card">'
@@ -1878,7 +1879,7 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
   const open=()=>{render();mount();};
   const close=()=>{panel.hidden=true};
   toggle.onclick=open;panel.querySelector('[data-settings]').onclick=()=>{panel.classList.toggle('expanded');panel.querySelector('[data-settings]').textContent=panel.classList.contains('expanded')?'Close settings ^':'Settings v'};
-  window.SakaLuXGymOptimizer={open,close,refresh:render,version:'1.7.19',getState:()=>({...state})};
+  window.SakaLuXGymOptimizer={open,close,refresh:render,version:'1.7.20',getState:()=>({...state})};
   // Insert ONLY as a normal-flow sibling of Torn's actual training tile group.
   // Previous gym-root insertion overlapped the stat/HUD section on TornPDA.
   function trainingAnchor(){
