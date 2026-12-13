@@ -642,7 +642,7 @@
       "icon": "🏋️",
       "name": "Gym Optimizer",
       "type": "addon",
-      "version": "1.7.19",
+      "version": "1.7.20",
       "sourceUrl": "https://raw.githubusercontent.com/SakaLuX/SakaLuX-Script-HUB/main/SakaLuX-Gym-Optimizer.user.js",
       "downloadUrl": "https://raw.githubusercontent.com/SakaLuX/SakaLuX-Script-HUB/main/SakaLuX-Gym-Optimizer.user.js",
       "info": "Inline SakaLuX Gym Optimizer for TornPDA/Tampermonkey with DEX-primary training strategy, colored stats, snapshots, gym recommendations and guarded actions. Gym unlock checks remain conservative.",
@@ -659,18 +659,17 @@
         }
       ],
       "release": {
-        "version": "1.7.19",
+        "version": "1.7.20",
         "date": "2026-12-13",
         "notes": [
-          "Accept fresh API battle stats when native stats are unavailable; retain native gym, energy and action-control checks.",
-          "Refresh fallback data while Gym overview is visible."
+          "Recognize native iOS training cards using stat headings, energy cost and a unique Train control."
         ]
       },
       "accessTier": "free",
       "license": "All Rights Reserved",
       "comingSoon": false,
       "installable": true,
-      "detailsRevision": 7
+      "detailsRevision": 8
     }
   ],
   "lastVerified": "2026-11-21",
