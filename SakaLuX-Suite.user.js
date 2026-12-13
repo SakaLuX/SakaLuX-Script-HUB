@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SakaLuX Suite [EXPERIMENTAL]
 // @namespace    sakalux.suite
-// @version      0.9.1025
+// @version      0.9.1026
 // @description  Complete modular SakaLuX toolkit for Torn PDA / Tampermonkey.
 // @author       SakaLuX [2380374]
 // @copyright    2026 SakaLuX [2380374]
@@ -1121,7 +1121,7 @@ body [id^="sakalux-"]:where(:not(#sakalux-hub-overlay, #sakalux-hub-panel, #saka
  * settings migration and TornPDA compatibility. */
 (() => {
   "use strict";
-  const VERSION = '0.9.1025';
+  const VERSION = '0.9.1026';
   const SUITE = Object.freeze({
     name: "SakaLuX Suite",
     version: VERSION,
@@ -11516,9 +11516,9 @@ const SCRIPT_ID = 'sakalux-edge-scanner';
     const COLOUR={red:'#e34b4b',blue:'#4f86e8',orange:'#e89a3d',white:'#f1f3f5',pink:'#df72b7',black:'#25272a',green:'#58b875',purple:'#9868cf'};
     const BY_IMAGE=[[/EastSide/i,'East Side'],[/WestSide/i,'West Side'],[/NorthSide/i,'North Side'],[/Resident[ai]l/i,'Residential'],[/RedLight|Red-Light/i,'Red-Light'],[/Financial/i,'Financial'],[/CentreCity|CityCentre|CityCenter/i,'City Center']];
     const BY_TITLE=[[/east/i,'East Side'],[/west/i,'West Side'],[/north/i,'North Side'],[/residential/i,'Residential'],[/red[-\s]?light/i,'Red-Light'],[/financial/i,'Financial'],[/city\s*cent/i,'City Center']];
-    let observer=null,timer=0,active=false,writing=false;
+    let observer=null,timer=0,recoveryTimer=0,active=false,writing=false;
 
-    function onPage(){return /sid=crimes/i.test(location.href)&&/graffiti/i.test(location.hash||location.href);}
+    function onPage(){if(!/sid=crimes/i.test(location.href))return false;if(/graffiti/i.test(location.hash||location.href))return true;const list=cards();return list.some(c=>zone(c)==='East Side'&&sprayHost(c))&&list.some(c=>zone(c)==='West Side'&&sprayHost(c))&&list.some(c=>zone(c)==='North Side'&&sprayHost(c));}
     function ensureStyle(){
       if(document.getElementById(STYLE_ID))return;
       const st=document.createElement('style');st.id=STYLE_ID;st.textContent=`
@@ -11583,9 +11583,9 @@ const SCRIPT_ID = 'sakalux-edge-scanner';
       const repMatch=sel.colour===best.rep,cashMatch=sel.colour===best.cash;const html=chip('rep',best.rep,repMatch)+chip('cash',best.cash,cashMatch);if(box.innerHTML!==html)box.innerHTML=html;markLow(card,sel.percent,h);
     }
     function render(){if(!active||!onPage()){clean();return;}ensureStyle();const list=cards();if(!list.length)return;writing=true;try{list.forEach(paint);}finally{observer?.takeRecords?.();writing=false;}}
-    function schedule(){if(writing)return;clearTimeout(timer);timer=setTimeout(render,100);}
-    function init(){active=true;render();if(!observer){observer=new MutationObserver(schedule);observer.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['aria-label','title','alt','class','src','srcset']});}window.addEventListener('hashchange',schedule,{passive:true});window.addEventListener('popstate',schedule,{passive:true});}
-    function destroy(){active=false;clearTimeout(timer);observer?.disconnect();observer=null;clean();document.getElementById(STYLE_ID)?.remove();}
+    function schedule(){if(!active||writing||timer)return;timer=setTimeout(()=>{timer=0;render();},100);}
+    function init(){active=true;if(!observer){observer=new MutationObserver(schedule);observer.observe(document.documentElement,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['aria-label','title','alt','class','src','srcset']});}window.addEventListener('hashchange',schedule,{passive:true});window.addEventListener('popstate',schedule,{passive:true});if(!recoveryTimer)recoveryTimer=setInterval(()=>{if(!document.hidden&&/sid=crimes/i.test(location.href))schedule();},1500);schedule();}
+    function destroy(){active=false;clearTimeout(timer);timer=0;clearInterval(recoveryTimer);recoveryTimer=0;observer?.disconnect();observer=null;window.removeEventListener('hashchange',schedule);window.removeEventListener('popstate',schedule);clean();document.getElementById(STYLE_ID)?.remove();}
     return {init,destroy,onRouteChange:schedule};
   }
 
@@ -47937,7 +47937,7 @@ function scan(){
 /* SAKALUX_SUITE_0947_STABLE_UI_PATCH */
 (() => {
 'use strict';
-const VERSION='0.9.1025';
+const VERSION='0.9.1026';
 const MODULES=[
  ['enhancer','Enhancer Guard','SakaLuXEnhancerGuard'],
  ['bazaar','Bazaar Thanker','SakaLuXBazaarThanker'],
